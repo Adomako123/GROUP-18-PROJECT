@@ -1,0 +1,133 @@
+<%- include('../partials/header', { pageTitle: 'My Appointments' }) %>
+<h2>My Appointments</h2>
+
+<h4 class="mt-4">Upcoming</h4>
+<table class="table table-striped bg-body shadow-sm">
+  <thead><tr><th>Service</th><th>Date</th><th>Time</th><th></th></tr></thead>
+  <tbody id="upcoming-body">
+    <tr><td colspan="4" class="text-muted">Loading...</td></tr>
+  </tbody>
+</table>
+
+<h4 class="mt-4">In queue today</h4>
+<ul class="list-group shadow-sm" id="inqueue-list">
+  <li class="list-group-item text-muted">Loading...</li>
+</ul>
+
+<h4 class="mt-4">History</h4>
+<table class="table table-striped bg-body shadow-sm">
+  <thead><tr><th>Service</th><th>Date</th><th>Time</th><th>Status</th></tr></thead>
+  <tbody id="history-body">
+    <tr><td colspan="4" class="text-muted">Loading...</td></tr>
+  </tbody>
+</table>
+
+<script type="module">
+  import {
+    setupNavbarAuth,
+    requireAuthOrRedirect,
+    loadMyAppointments,
+    checkInAppointment,
+    cancelAppointment,
+    formatReadableDate,
+    getStatusDisplay,
+    showInlineFlash,
+    escapeHtml,
+  } from '/js/clinic-firebase.js';
+
+  await setupNavbarAuth();
+  const user = await requireAuthOrRedirect();
+
+  if (user) {
+    try {
+      const { today, upcoming, inQueue, history } = await loadMyAppointments(user.uid);
+      const upcomingEl = document.getElementById('upcoming-body');
+      const inQueueEl = document.getElementById('inqueue-list');
+      const historyEl = document.getElementById('history-body');
+
+      if (upcoming.length === 0) {
+        upcomingEl.innerHTML = '<tr><td colspan="4" class="text-muted">No upcoming appointments.</td></tr>';
+      } else {
+        upcomingEl.innerHTML = upcoming
+          .map(
+            (a) => `
+          <tr>
+            <td>${escapeHtml(a.serviceName)}</td>
+            <td>${escapeHtml(formatReadableDate(a.date))}</td>
+            <td>${escapeHtml(a.startTime)}</td>
+            <td class="text-end">
+              ${
+                a.date === today
+                  ? `<button type="button" class="btn btn-sm btn-success checkin-btn" data-id="${escapeHtml(a.id)}">Check in</button>`
+                  : ''
+              }
+              <button type="button" class="btn btn-sm btn-outline-danger cancel-btn" data-id="${escapeHtml(a.id)}">Cancel</button>
+            </td>
+          </tr>`
+          )
+          .join('');
+
+        upcomingEl.querySelectorAll('.checkin-btn').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const appt = upcoming.find((x) => x.id === btn.dataset.id);
+            if (!appt) return;
+            btn.disabled = true;
+            try {
+              await checkInAppointment(appt);
+            } catch (err) {
+              showInlineFlash('error', err.message || 'Check-in failed.');
+              btn.disabled = false;
+            }
+          });
+        });
+
+        upcomingEl.querySelectorAll('.cancel-btn').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const appt = upcoming.find((x) => x.id === btn.dataset.id);
+            if (!appt) return;
+            btn.disabled = true;
+            try {
+              await cancelAppointment(appt);
+            } catch (err) {
+              showInlineFlash('error', err.message || 'Could not cancel appointment.');
+              btn.disabled = false;
+            }
+          });
+        });
+      }
+
+      if (inQueue.length === 0) {
+        inQueueEl.innerHTML = '<li class="list-group-item text-muted">You are not in any queue.</li>';
+      } else {
+        inQueueEl.innerHTML = inQueue
+          .map(
+            (a) => `
+          <li class="list-group-item">
+            ${escapeHtml(a.serviceName)} at ${escapeHtml(a.startTime)}
+            <a href="/queue/" class="btn btn-sm btn-outline-primary float-end">View queue</a>
+          </li>`
+          )
+          .join('');
+      }
+
+      if (history.length === 0) {
+        historyEl.innerHTML = '<tr><td colspan="4" class="text-muted">No past appointments.</td></tr>';
+      } else {
+        historyEl.innerHTML = history
+          .map(
+            (a) => `
+          <tr>
+            <td>${escapeHtml(a.serviceName)}</td>
+            <td>${escapeHtml(formatReadableDate(a.date))}</td>
+            <td>${escapeHtml(a.startTime)}</td>
+            <td>${escapeHtml(getStatusDisplay(a.status))}</td>
+          </tr>`
+          )
+          .join('');
+      }
+    } catch (err) {
+      showInlineFlash('error', 'Failed to load appointments from Firestore.');
+    }
+  }
+</script>
+<%- include('../partials/footer') %>

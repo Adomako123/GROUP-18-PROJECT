@@ -1,0 +1,65 @@
+<%- include('../partials/header', { pageTitle: 'Live Queue' }) %>
+<h2 id="queue-title">Live Queue</h2>
+<div id="my-queue-banners"></div>
+<div id="queue-table-wrap">
+  <p class="text-muted">Connecting to live queue...</p>
+</div>
+<p class="text-muted small">Staff advance the queue from the admin panel (mark completed / no-show).</p>
+
+<script type="module">
+  import {
+    setupNavbarAuth,
+    requireAuthOrRedirect,
+    subscribeToLiveQueue,
+    escapeHtml,
+  } from '/js/clinic-firebase.js';
+
+  await setupNavbarAuth();
+  const user = await requireAuthOrRedirect();
+  const titleEl = document.getElementById('queue-title');
+  const myBannersEl = document.getElementById('my-queue-banners');
+  const wrapEl = document.getElementById('queue-table-wrap');
+
+  if (user) {
+    const unsubscribe = await subscribeToLiveQueue((rows, readableToday) => {
+      titleEl.textContent = `Live Queue - ${readableToday}`;
+      const myRows = rows.filter((r) => r.userId === user.uid);
+
+      myBannersEl.innerHTML = myRows
+        .map(
+          (r) => `
+        <div class="alert alert-success">
+          <strong>Your queue number: ${r.position}</strong>
+          &mdash; estimated wait: ~${r.estimatedWait} min
+        </div>`
+        )
+        .join('');
+
+      if (rows.length === 0) {
+        wrapEl.innerHTML = '<div class="alert alert-info">No one is in the queue right now.</div>';
+      } else {
+        wrapEl.innerHTML = `
+          <table class="table table-striped bg-body shadow-sm">
+            <tr><th>#</th><th>Patient</th><th>Service</th><th>Est. wait</th></tr>
+            ${rows
+              .map(
+                (r) => `
+              <tr ${r.position === 1 ? 'class="table-warning"' : ''}>
+                <td>${r.position}</td>
+                <td>${escapeHtml(r.patientLabel)}</td>
+                <td>${escapeHtml(r.serviceName)}</td>
+                <td>${r.position === 1 ? 'Now serving' : `~${r.estimatedWait} min`}</td>
+              </tr>`
+              )
+              .join('')}
+          </table>
+        `;
+      }
+    });
+
+    window.addEventListener('beforeunload', () => {
+      if (typeof unsubscribe === 'function') unsubscribe();
+    });
+  }
+</script>
+<%- include('../partials/footer') %>

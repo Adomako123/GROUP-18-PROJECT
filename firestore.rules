@@ -1,0 +1,303 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Global Helpers
+    // ---------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'adomakoserwaabonsu@gmail.com'
+      );
+    }
+
+    // ---------------------------------------------------------
+    // Validation Blueprints
+    // ---------------------------------------------------------
+    function isValidService(data) {
+      return data.keys().hasAll(['name', 'description', 'durationMinutes', 'createdAt'])
+        && data.keys().hasOnly(['name', 'description', 'durationMinutes', 'createdAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.description is string && data.description.size() <= 500
+        && data.durationMinutes is number && data.durationMinutes >= 1 && data.durationMinutes <= 240
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSlot(data) {
+      return data.keys().hasAll(['serviceId', 'date', 'startTime', 'capacity', 'takenCount', 'createdAt'])
+        && data.keys().hasOnly(['serviceId', 'date', 'startTime', 'capacity', 'takenCount', 'createdAt'])
+        && isValidId(data.serviceId)
+        && data.date is string && data.date.size() == 10 && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.startTime is string && data.startTime.size() == 5 && data.startTime.matches('^\\d{2}:\\d{2}$')
+        && data.capacity is number && data.capacity >= 1 && data.capacity <= 100
+        && data.takenCount is number && data.takenCount >= 0 && data.takenCount <= data.capacity
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAppointment(data) {
+      return data.keys().hasAll([
+          'userId', 'serviceId', 'serviceName', 'slotId',
+          'date', 'startTime', 'patientName', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'serviceId', 'serviceName', 'slotId',
+          'date', 'startTime', 'patientName', 'status', 'checkedInAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && isValidId(data.serviceId)
+        && data.serviceName is string && data.serviceName.size() >= 1 && data.serviceName.size() <= 100
+        && isValidId(data.slotId)
+        && data.date is string && data.date.size() == 10 && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.startTime is string && data.startTime.size() == 5 && data.startTime.matches('^\\d{2}:\\d{2}$')
+        && data.patientName is string && data.patientName.size() >= 1 && data.patientName.size() <= 80
+        && data.status in ['booked', 'checked_in', 'completed', 'cancelled', 'no_show']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (!('checkedInAt' in data) || data.checkedInAt is timestamp);
+    }
+
+    function isValidQueueEntry(data) {
+      return data.keys().hasAll(['appointmentId', 'userId', 'patientLabel', 'serviceName', 'date', 'checkedInAt'])
+        && data.keys().hasOnly(['appointmentId', 'userId', 'patientLabel', 'serviceName', 'date', 'checkedInAt'])
+        && isValidId(data.appointmentId)
+        && isValidId(data.userId)
+        && data.patientLabel is string && data.patientLabel.size() >= 1 && data.patientLabel.size() <= 80
+        && data.serviceName is string && data.serviceName.size() >= 1 && data.serviceName.size() <= 100
+        && data.date is string && data.date.size() == 10 && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.checkedInAt is timestamp;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['displayName', 'createdAt', 'updatedAt'])
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data) {
+      return data.keys().hasAll(['email', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'updatedAt'])
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminMarker(data) {
+      return data.keys().hasAll(['createdAt'])
+        && data.keys().hasOnly(['createdAt'])
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSeedMarker(data) {
+      return data.keys().hasAll(['seededBy', 'seededAt'])
+        && data.keys().hasOnly(['seededBy', 'seededAt'])
+        && isValidId(data.seededBy)
+        && data.seededAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // Services (Public catalog; Admin-only writes)
+    // ---------------------------------------------------------
+    match /services/{serviceId} {
+      allow get: if isValidId(serviceId);
+      allow list: if request.query.limit <= 50;
+      allow create: if isAdmin() && isValidId(serviceId)
+        && isValidService(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(serviceId)
+        && isValidService(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'durationMinutes']);
+      allow delete: if isAdmin() && isValidId(serviceId);
+    }
+
+    // ---------------------------------------------------------
+    // Time Slots (Signed-in reads; atomic count updates)
+    // ---------------------------------------------------------
+    match /slots/{slotId} {
+      allow get: if isSignedIn() && isValidId(slotId);
+      allow list: if isSignedIn() && request.query.limit <= 100;
+      allow create: if isAdmin() && isValidId(slotId)
+        && isValidSlot(incoming())
+        && incoming().takenCount == 0
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/services/$(incoming().serviceId));
+      allow update: if isVerified() && isValidId(slotId)
+        && isValidSlot(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().serviceId == existing().serviceId
+        && incoming().date == existing().date
+        && incoming().startTime == existing().startTime
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['capacity', 'takenCount'])) ||
+          (incoming().diff(existing()).affectedKeys().hasOnly(['takenCount'])
+            && (incoming().takenCount == existing().takenCount + 1 || incoming().takenCount == existing().takenCount - 1))
+        );
+      allow delete: if isAdmin() && isValidId(slotId);
+    }
+
+    // ---------------------------------------------------------
+    // Appointments (Owner-scoped + Admin override; atomic batch)
+    // ---------------------------------------------------------
+    match /appointments/{appointmentId} {
+      allow get: if isSignedIn() && isValidId(appointmentId)
+        && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn()
+        && (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(appointmentId)
+        && isValidAppointment(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'booked'
+        && !('checkedInAt' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/services/$(incoming().serviceId))
+        && exists(/databases/$(database)/documents/slots/$(incoming().slotId))
+        && get(/databases/$(database)/documents/slots/$(incoming().slotId)).data.serviceId == incoming().serviceId
+        && get(/databases/$(database)/documents/slots/$(incoming().slotId)).data.takenCount < get(/databases/$(database)/documents/slots/$(incoming().slotId)).data.capacity
+        && getAfter(/databases/$(database)/documents/slots/$(incoming().slotId)).data.takenCount == get(/databases/$(database)/documents/slots/$(incoming().slotId)).data.takenCount + 1;
+      allow update: if isVerified() && isValidId(appointmentId)
+        && isValidAppointment(incoming())
+        && incoming().userId == existing().userId
+        && incoming().serviceId == existing().serviceId
+        && incoming().slotId == existing().slotId
+        && incoming().date == existing().date
+        && incoming().startTime == existing().startTime
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            existing().userId == request.auth.uid
+            && existing().status == 'booked'
+            && (
+              (
+                incoming().status == 'checked_in'
+                && incoming().checkedInAt == request.time
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'checkedInAt', 'updatedAt'])
+                && existsAfter(/databases/$(database)/documents/queueEntries/$(appointmentId))
+              ) || (
+                incoming().status == 'cancelled'
+                && !('checkedInAt' in incoming())
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+                && getAfter(/databases/$(database)/documents/slots/$(existing().slotId)).data.takenCount == get(/databases/$(database)/documents/slots/$(existing().slotId)).data.takenCount - 1
+              )
+            )
+          )
+        );
+      allow delete: if isAdmin() && isValidId(appointmentId);
+    }
+
+    // ---------------------------------------------------------
+    // Queue Entries (Non-PII live queue; atomic with check-in)
+    // ---------------------------------------------------------
+    match /queueEntries/{appointmentId} {
+      allow get: if isSignedIn() && isValidId(appointmentId);
+      allow list: if isSignedIn() && request.query.limit <= 100;
+      allow create: if isVerified() && isValidId(appointmentId)
+        && isValidQueueEntry(incoming())
+        && incoming().appointmentId == appointmentId
+        && incoming().userId == request.auth.uid
+        && incoming().checkedInAt == request.time
+        && getAfter(/databases/$(database)/documents/appointments/$(appointmentId)).data.status == 'checked_in'
+        && getAfter(/databases/$(database)/documents/appointments/$(appointmentId)).data.userId == request.auth.uid;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(appointmentId);
+    }
+
+    // ---------------------------------------------------------
+    // Users & Private PII Split Collection
+    // ---------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if false;
+      allow create: if isVerified() && isValidId(userId) && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(userId) && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
+      allow delete: if false;
+
+      match /private/{docId} {
+        allow get: if isSignedIn() && isValidId(userId) && docId == 'info' && (isOwner(userId) || isAdmin());
+        allow list: if false;
+        allow create: if isVerified() && isValidId(userId) && docId == 'info' && isOwner(userId)
+          && isValidUserPrivateInfo(incoming())
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(userId) && docId == 'info' && isOwner(userId)
+          && isValidUserPrivateInfo(incoming())
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+        allow delete: if false;
+      }
+    }
+
+    // ---------------------------------------------------------
+    // Admins Allowlist
+    // ---------------------------------------------------------
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if false;
+      allow create: if isAdmin() && isValidId(userId)
+        && isValidAdminMarker(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // ---------------------------------------------------------
+    // System Metadata / Seed Sentinel
+    // ---------------------------------------------------------
+    match /meta/{docId} {
+      allow get: if isSignedIn() && isValidId(docId);
+      allow list: if false;
+      allow create: if isAdmin() && isValidId(docId)
+        && isValidSeedMarker(incoming())
+        && incoming().seededBy == request.auth.uid
+        && incoming().seededAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Startup Connection Probe
+    // ---------------------------------------------------------
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+      allow list, write: if false;
+    }
+  }
+}

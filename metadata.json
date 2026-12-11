@@ -1,0 +1,5 @@
+{
+  "name": "Campus Clinic",
+  "description": "Campus clinic appointment booking, check-in, and live queue system.",
+  "requestFramePermissions": []
+}

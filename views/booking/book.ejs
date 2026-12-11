@@ -1,0 +1,84 @@
+<%- include('../partials/header', { pageTitle: 'Book - Campus Clinic' }) %>
+<h2 id="book-title">Book Service</h2>
+<div id="book-content" class="mt-3">
+  <p class="text-muted">Loading available slots...</p>
+</div>
+<script type="module">
+  import {
+    setupNavbarAuth,
+    requireAuthOrRedirect,
+    loadServiceAndSlots,
+    bookSlot,
+    showInlineFlash,
+    escapeHtml,
+  } from '/js/clinic-firebase.js';
+
+  const serviceId = <%- JSON.stringify(serviceId) %>;
+  const titleEl = document.getElementById('book-title');
+  const contentEl = document.getElementById('book-content');
+
+  await setupNavbarAuth();
+  const user = await requireAuthOrRedirect();
+  if (user) {
+    try {
+      const { service, slotsByDay } = await loadServiceAndSlots(serviceId);
+      if (!service) {
+        contentEl.innerHTML = '<div class="alert alert-danger">Service not found.</div>';
+      } else {
+        titleEl.textContent = `Book: ${service.name}`;
+        document.title = `Book - ${service.name}`;
+
+        if (!slotsByDay || slotsByDay.length === 0) {
+          contentEl.innerHTML =
+            '<div class="alert alert-warning">No available slots for this service. Check back soon.</div>';
+        } else {
+          contentEl.innerHTML = `
+            <form id="bookForm" class="card p-3">
+              ${slotsByDay
+                .map(
+                  (day) => `
+                <h5 class="mt-3">${escapeHtml(day.readableDate)}</h5>
+                ${day.list
+                  .map(
+                    (slot) => `
+                  <div class="form-check">
+                    <input class="form-check-input" type="radio" name="slot_id" value="${escapeHtml(slot.id)}" id="s${escapeHtml(slot.id)}" required>
+                    <label class="form-check-label" for="s${escapeHtml(slot.id)}">
+                      ${escapeHtml(slot.startTime)}
+                      <span class="badge bg-${slot.placesLeft === 1 ? 'warning text-dark' : 'success'}">
+                        ${slot.placesLeft} place${slot.placesLeft === 1 ? '' : 's'} left
+                      </span>
+                    </label>
+                  </div>`
+                  )
+                  .join('')}
+              `
+                )
+                .join('')}
+              <button id="confirmBookBtn" class="btn btn-primary mt-3">Confirm booking</button>
+            </form>
+          `;
+
+          document.getElementById('bookForm')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const selected = document.querySelector('input[name="slot_id"]:checked');
+            if (!selected) return;
+            const btn = document.getElementById('confirmBookBtn');
+            btn.disabled = true;
+            btn.textContent = 'Booking...';
+            try {
+              await bookSlot(service, selected.value);
+            } catch (err) {
+              showInlineFlash('error', err.message || 'Could not complete booking.');
+              btn.disabled = false;
+              btn.textContent = 'Confirm booking';
+            }
+          });
+        }
+      }
+    } catch (err) {
+      contentEl.innerHTML = '<div class="alert alert-danger">Failed to load slots from Firestore.</div>';
+    }
+  }
+</script>
+<%- include('../partials/footer') %>

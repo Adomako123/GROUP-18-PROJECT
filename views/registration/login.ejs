@@ -1,0 +1,42 @@
+<%- include('../partials/header', { pageTitle: 'Sign in - Campus Clinic' }) %>
+<div class="card shadow-sm mx-auto" style="max-width: 440px;">
+  <div class="card-body">
+    <h3 class="card-title mb-2"><%= isRegisterPage ? 'Create account' : 'Log in' %></h3>
+    <p class="text-muted mb-3">
+      Sign in with your Google account to book clinic appointments, check in, and view the live queue.
+    </p>
+    <div id="login-error" class="alert alert-danger d-none"></div>
+    <button type="button" id="googleSignInBtn" class="btn btn-primary w-100">
+      Continue with Google
+    </button>
+  </div>
+</div>
+
+<script type="module">
+  import { setupNavbarAuth, signInWithGoogle } from '/js/clinic-firebase.js';
+
+  const nextUrl = <%- JSON.stringify(nextUrl) %>;
+  const btn = document.getElementById('googleSignInBtn');
+  const errEl = document.getElementById('login-error');
+
+  const { user } = await setupNavbarAuth();
+  if (user) {
+    window.location.href = nextUrl || '/';
+  }
+
+  btn?.addEventListener('click', async () => {
+    errEl.classList.add('d-none');
+    btn.disabled = true;
+    btn.textContent = 'Signing in...';
+    try {
+      await signInWithGoogle();
+      window.location.href = nextUrl || '/';
+    } catch (err) {
+      errEl.textContent = err.message || 'Google sign-in failed. Please try again.';
+      errEl.classList.remove('d-none');
+      btn.disabled = false;
+      btn.textContent = 'Continue with Google';
+    }
+  });
+</script>
+<%- include('../partials/footer') %>

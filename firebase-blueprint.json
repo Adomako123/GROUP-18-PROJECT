@@ -1,0 +1,317 @@
+{
+  "entities": {
+    "Service": {
+      "title": "Service",
+      "description": "A clinic consultation or healthcare service offered to students.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Display name of the clinic service."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Short summary of the clinic service."
+        },
+        "durationMinutes": {
+          "type": "number",
+          "description": "Average appointment duration in minutes."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the service was created."
+        }
+      },
+      "required": ["name", "description", "durationMinutes", "createdAt"]
+    },
+    "TimeSlot": {
+      "title": "TimeSlot",
+      "description": "A schedulable clinic time slot for a specific service and date.",
+      "type": "object",
+      "properties": {
+        "serviceId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "ID of the parent Service document."
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "minLength": 10,
+          "maxLength": 10,
+          "description": "Calendar date in YYYY-MM-DD format (Africa/Accra)."
+        },
+        "startTime": {
+          "type": "string",
+          "pattern": "^\\d{2}:\\d{2}$",
+          "minLength": 5,
+          "maxLength": 5,
+          "description": "Slot start time in HH:MM format."
+        },
+        "capacity": {
+          "type": "number",
+          "description": "Maximum concurrent bookings allowed in this slot."
+        },
+        "takenCount": {
+          "type": "number",
+          "description": "Current active (booked or checked-in) count for this slot."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the slot was created."
+        }
+      },
+      "required": ["serviceId", "date", "startTime", "capacity", "takenCount", "createdAt"]
+    },
+    "Appointment": {
+      "title": "Appointment",
+      "description": "A student appointment linked to a service and time slot.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Firebase Auth UID of the patient."
+        },
+        "serviceId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "ID of the booked Service."
+        },
+        "serviceName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Denormalized service name for display."
+        },
+        "slotId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "ID of the booked TimeSlot."
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "minLength": 10,
+          "maxLength": 10,
+          "description": "Appointment date in YYYY-MM-DD format."
+        },
+        "startTime": {
+          "type": "string",
+          "pattern": "^\\d{2}:\\d{2}$",
+          "minLength": 5,
+          "maxLength": 5,
+          "description": "Appointment time in HH:MM format."
+        },
+        "patientName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name shown on the live queue."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["booked", "checked_in", "completed", "cancelled", "no_show"],
+          "description": "Lifecycle state of the appointment."
+        },
+        "checkedInAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the patient checked in."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the appointment was booked."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last status update."
+        }
+      },
+      "required": [
+        "userId",
+        "serviceId",
+        "serviceName",
+        "slotId",
+        "date",
+        "startTime",
+        "patientName",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "QueueEntry": {
+      "title": "QueueEntry",
+      "description": "Non-PII live queue record created atomically when a patient checks in.",
+      "type": "object",
+      "properties": {
+        "appointmentId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "ID of the corresponding Appointment document."
+        },
+        "userId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Firebase Auth UID of the patient."
+        },
+        "patientLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "First name or display label shown in the public queue table."
+        },
+        "serviceName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Name of the clinic service."
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "minLength": 10,
+          "maxLength": 10,
+          "description": "Queue date in YYYY-MM-DD format."
+        },
+        "checkedInAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp used to order the daily queue."
+        }
+      },
+      "required": ["appointmentId", "userId", "patientLabel", "serviceName", "date", "checkedInAt"]
+    },
+    "UserPublicProfile": {
+      "title": "UserPublicProfile",
+      "description": "Non-PII user display profile.",
+      "type": "object",
+      "properties": {
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "User display name."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Profile creation server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Profile update server timestamp."
+        }
+      },
+      "required": ["displayName", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated PII record containing the user email address.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160,
+          "description": "Verified user email for appointment notifications."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when email was updated."
+        }
+      },
+      "required": ["email", "updatedAt"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Presence document granting clinic staff admin permissions.",
+      "type": "object",
+      "properties": {
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin access was granted."
+        }
+      },
+      "required": ["createdAt"]
+    },
+    "SeedMarker": {
+      "title": "SeedMarker",
+      "description": "Sentinel document recording initial demo data seeding.",
+      "type": "object",
+      "properties": {
+        "seededBy": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the admin who triggered seeding."
+        },
+        "seededAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when demo data was seeded."
+        }
+      },
+      "required": ["seededBy", "seededAt"]
+    }
+  },
+  "firestore": {
+    "/services/{serviceId}": {
+      "schema": { "$ref": "#/entities/Service" },
+      "description": "Catalog of clinic services."
+    },
+    "/slots/{slotId}": {
+      "schema": { "$ref": "#/entities/TimeSlot" },
+      "description": "Bookable time slots with capacity counters."
+    },
+    "/appointments/{appointmentId}": {
+      "schema": { "$ref": "#/entities/Appointment" },
+      "description": "Student clinic appointments."
+    },
+    "/queueEntries/{appointmentId}": {
+      "schema": { "$ref": "#/entities/QueueEntry" },
+      "description": "Daily live queue entries for checked-in patients."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPublicProfile" },
+      "description": "Non-PII display profiles."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Isolated PII (email) accessible only to owner or clinic staff."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Clinic staff admin allowlist."
+    },
+    "/meta/{docId}": {
+      "schema": { "$ref": "#/entities/SeedMarker" },
+      "description": "System metadata and seed sentinel documents."
+    }
+  }
+}

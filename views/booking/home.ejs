@@ -1,0 +1,100 @@
+<%- include('../partials/header', { pageTitle: 'Services - Campus Clinic' }) %>
+<div class="text-center mb-4">
+  <h1>Campus Clinic Appointment System</h1>
+  <p class="lead text-muted">Book online, skip the paper queue, get notified by email.</p>
+</div>
+<div id="admin-seed-banner" class="d-none mb-4 text-center">
+  <div class="alert alert-info d-inline-block">
+    <p class="mb-2">Your Firestore database is connected, and no clinic services have been initialized yet.</p>
+    <button type="button" id="seedDemoBtn" class="btn btn-primary btn-sm">
+      Initialize Demo Clinic Services &amp; Time Slots
+    </button>
+  </div>
+</div>
+<div class="row g-3" id="services-grid">
+  <p class="text-muted">Loading clinic services...</p>
+</div>
+<script type="module">
+  import {
+    setupNavbarAuth,
+    loadServices,
+    seedDemoData,
+    showInlineFlash,
+    escapeHtml,
+  } from '/js/clinic-firebase.js';
+
+  const grid = document.getElementById('services-grid');
+  const seedBanner = document.getElementById('admin-seed-banner');
+  const seedBtn = document.getElementById('seedDemoBtn');
+
+  async function renderServices(user, isAdmin) {
+    const services = await loadServices();
+    if (!services || services.length === 0) {
+      if (isAdmin) {
+        seedBanner.classList.remove('d-none');
+        grid.innerHTML = '';
+      } else if (!user) {
+        grid.innerHTML = `
+          <div class="col-12 text-center">
+            <div class="alert alert-info d-inline-block">
+              <p class="mb-2">No clinic services have been initialized in Firestore yet.</p>
+              <a href="/accounts/login/" class="btn btn-primary btn-sm">Log in as Clinic Staff to Initialize</a>
+            </div>
+          </div>
+        `;
+      } else {
+        grid.innerHTML =
+          '<p class="text-muted text-center">No services yet. Ask a clinic admin (adomakoserwaabonsu@gmail.com) to initialize services.</p>';
+      }
+      return;
+    }
+
+    seedBanner.classList.add('d-none');
+    grid.innerHTML = services
+      .map(
+        (service) => `
+      <div class="col-md-6">
+        <div class="card h-100 shadow-sm">
+          <div class="card-body">
+            <h5 class="card-title">${escapeHtml(service.name)}</h5>
+            <p class="card-text text-muted">${escapeHtml(service.description)}</p>
+            <p><span class="badge bg-secondary">~${Number(service.durationMinutes)} min</span></p>
+            ${
+              user
+                ? `<a href="/book/${encodeURIComponent(service.id)}/" class="btn btn-primary">Book this service</a>`
+                : `<a href="/accounts/login/" class="btn btn-primary">Log in to book</a>`
+            }
+          </div>
+        </div>
+      </div>`
+      )
+      .join('');
+  }
+
+  const { user, isAdmin } = await setupNavbarAuth();
+  try {
+    await renderServices(user, isAdmin);
+  } catch (err) {
+    grid.innerHTML = '<div class="alert alert-danger">Failed to load services from Firestore.</div>';
+  }
+
+  seedBtn?.addEventListener('click', async () => {
+    seedBtn.disabled = true;
+    seedBtn.textContent = 'Initializing...';
+    try {
+      const res = await seedDemoData();
+      showInlineFlash(
+        'success',
+        res.alreadySeeded
+          ? 'Demo services and slots were already initialized.'
+          : `Demo data ready. ${res.slotsCreated} time slot(s) created in Firestore.`
+      );
+      await renderServices(user, isAdmin);
+    } catch (err) {
+      showInlineFlash('error', err.message || 'Could not initialize demo data.');
+      seedBtn.disabled = false;
+      seedBtn.textContent = 'Initialize Demo Clinic Services & Time Slots';
+    }
+  });
+</script>
+<%- include('../partials/footer') %>

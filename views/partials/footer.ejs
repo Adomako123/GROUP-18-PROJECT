@@ -1,0 +1,24 @@
+</main>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+  (function () {
+    var btn = document.getElementById('themeToggle');
+    if (!btn) return;
+    function updateLabel(theme) {
+      btn.textContent = theme === 'dark' ? 'Light mode' : 'Dark mode';
+      btn.setAttribute('aria-pressed', theme === 'dark' ? 'true' : 'false');
+    }
+    var current = document.documentElement.getAttribute('data-bs-theme') || 'light';
+    updateLabel(current);
+    btn.addEventListener('click', function () {
+      var next = document.documentElement.getAttribute('data-bs-theme') === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-bs-theme', next);
+      try {
+        localStorage.setItem('campus-clinic-theme', next);
+      } catch (e) {}
+      updateLabel(next);
+    });
+  })();
+</script>
+</body>
+</html>

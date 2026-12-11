@@ -1,0 +1,156 @@
+<%- include('../partials/header', { pageTitle: 'Staff Queue Admin - Campus Clinic' }) %>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <h2>Staff Queue Management</h2>
+  <div class="d-flex gap-2">
+    <button type="button" id="adminSeedBtn" class="btn btn-outline-secondary btn-sm">
+      Seed Demo Services &amp; Slots
+    </button>
+    <button type="button" id="sendRemindersBtn" class="btn btn-outline-primary btn-sm">
+      Send due reminders (next 60m)
+    </button>
+  </div>
+</div>
+
+<div class="mb-3" id="admin-filters">
+  <a href="/admin/?status=all" class="btn btn-sm <%= statusFilter === 'all' ? 'btn-primary' : 'btn-outline-secondary' %>">All</a>
+  <a href="/admin/?status=checked_in" class="btn btn-sm <%= statusFilter === 'checked_in' ? 'btn-primary' : 'btn-outline-secondary' %>">Checked in</a>
+  <a href="/admin/?status=booked" class="btn btn-sm <%= statusFilter === 'booked' ? 'btn-primary' : 'btn-outline-secondary' %>">Booked</a>
+  <a href="/admin/?status=completed" class="btn btn-sm <%= statusFilter === 'completed' ? 'btn-primary' : 'btn-outline-secondary' %>">Completed</a>
+  <a href="/admin/?status=no_show" class="btn btn-sm <%= statusFilter === 'no_show' ? 'btn-primary' : 'btn-outline-secondary' %>">No-show</a>
+</div>
+
+<form id="adminActionForm">
+  <div class="d-flex gap-2 mb-3">
+    <select id="adminActionSelect" name="action" class="form-select w-auto" required>
+      <option value="mark_completed">Mark selected appointments as COMPLETED</option>
+      <option value="mark_no_show">Mark selected appointments as NO-SHOW</option>
+    </select>
+    <button id="adminGoBtn" class="btn btn-primary btn-sm">Go</button>
+  </div>
+  <table class="table table-striped bg-body shadow-sm">
+    <thead>
+      <tr>
+        <th></th>
+        <th>Patient</th>
+        <th>Service</th>
+        <th>Slot</th>
+        <th>Status</th>
+        <th>Checked in at</th>
+      </tr>
+    </thead>
+    <tbody id="admin-appointments-body">
+      <tr><td colspan="6" class="text-muted">Loading appointments...</td></tr>
+    </tbody>
+  </table>
+</form>
+
+<script type="module">
+  import {
+    setupNavbarAuth,
+    requireAuthOrRedirect,
+    loadAllAppointmentsForAdmin,
+    adminUpdateAppointments,
+    adminSendDueReminders,
+    seedDemoData,
+    formatReadableDate,
+    getStatusDisplay,
+    showInlineFlash,
+    escapeHtml,
+  } from '/js/clinic-firebase.js';
+
+  const statusFilter = <%- JSON.stringify(statusFilter) %>;
+  const tbody = document.getElementById('admin-appointments-body');
+  const form = document.getElementById('adminActionForm');
+  const seedBtn = document.getElementById('adminSeedBtn');
+  const remindersBtn = document.getElementById('sendRemindersBtn');
+
+  let currentAppointments = [];
+
+  async function refreshTable() {
+    currentAppointments = await loadAllAppointmentsForAdmin(statusFilter);
+    if (currentAppointments.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="6" class="text-muted">No appointments found.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = currentAppointments
+      .map((a) => {
+        const checkedTime = a.checkedInAt?.toDate
+          ? a.checkedInAt.toDate().toISOString().slice(11, 16)
+          : '-';
+        return `
+          <tr>
+            <td><input class="form-check-input" type="checkbox" name="appointment_ids" value="${escapeHtml(a.id)}"></td>
+            <td>${escapeHtml(a.patientName)}</td>
+            <td>${escapeHtml(a.serviceName)}</td>
+            <td>${escapeHtml(formatReadableDate(a.date))} ${escapeHtml(a.startTime)}</td>
+            <td>${escapeHtml(getStatusDisplay(a.status))}</td>
+            <td>${escapeHtml(checkedTime)}</td>
+          </tr>
+        `;
+      })
+      .join('');
+  }
+
+  const { isAdmin } = await setupNavbarAuth();
+  const user = await requireAuthOrRedirect();
+
+  if (user) {
+    if (!isAdmin) {
+      tbody.innerHTML =
+        '<tr><td colspan="6" class="text-danger">Staff permissions are required to access the admin panel.</td></tr>';
+    } else {
+      await refreshTable();
+
+      form?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const checked = Array.from(
+          tbody.querySelectorAll('input[name="appointment_ids"]:checked')
+        ).map((el) => el.value);
+        if (checked.length === 0) {
+          showInlineFlash('info', 'No appointments selected.');
+          return;
+        }
+        const selected = currentAppointments.filter((a) => checked.includes(a.id));
+        const action = document.getElementById('adminActionSelect').value;
+        try {
+          const updated = await adminUpdateAppointments(selected, action);
+          const label = action === 'mark_completed' ? 'completed' : 'no-show';
+          showInlineFlash('success', `${updated} appointment(s) marked ${label}.`);
+          await refreshTable();
+        } catch (err) {
+          showInlineFlash('error', err.message || 'Failed to update appointments.');
+        }
+      });
+
+      seedBtn?.addEventListener('click', async () => {
+        seedBtn.disabled = true;
+        try {
+          const res = await seedDemoData();
+          showInlineFlash(
+            'success',
+            res.alreadySeeded
+              ? 'Demo data already initialized.'
+              : `Demo data ready. ${res.slotsCreated} slot(s) created.`
+          );
+        } catch (err) {
+          showInlineFlash('error', err.message || 'Seed failed.');
+        } finally {
+          seedBtn.disabled = false;
+        }
+      });
+
+      remindersBtn?.addEventListener('click', async () => {
+        remindersBtn.disabled = true;
+        try {
+          const sent = await adminSendDueReminders();
+          showInlineFlash('success', `${sent} reminder email(s) sent.`);
+        } catch (err) {
+          showInlineFlash('error', err.message || 'Failed to send reminders.');
+        } finally {
+          remindersBtn.disabled = false;
+        }
+      });
+    }
+  }
+</script>
+<%- include('../partials/footer') %>
